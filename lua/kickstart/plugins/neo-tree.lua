@@ -28,6 +28,13 @@ return {
       },
     },
     filesystem = {
+      -- Show config dotfiles (.github/, .env, .gitignore...). Git-ignored files
+      -- (.venv, target/, node_modules...) and the .git folder stay hidden.
+      filtered_items = {
+        hide_dotfiles = false,
+        hide_gitignored = true,
+        never_show = { '.git' },
+      },
       window = {
         mappings = {
           ['\\'] = 'close_window',

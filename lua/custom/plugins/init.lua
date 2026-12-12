@@ -6,12 +6,11 @@
 ---@module 'lazy'
 ---@type LazySpec
 return {
-  -- 1. Catppuccin Theme (Installed, but waiting in the background)
+  -- 1. Catppuccin Theme: installed, only loaded when you run `:colorscheme catppuccin`
   {
     'catppuccin/nvim',
     name = 'catppuccin',
-    priority = 1000,
-    -- I removed the "config" line here so it doesn't automatically turn on at launch!
+    lazy = true,
   },
 
   -- 2. OneDark Theme (Installed AND set to launch by default)
@@ -27,37 +26,27 @@ return {
     end,
   },
 
-  {
-    'akinsho/bufferline.nvim',
-    version = "*",
-    dependencies = 'nvim-tree/nvim-web-devicons',
-    config = function()
-      require("bufferline").setup{}
-      vim.keymap.set('n', '<S-h>', '<cmd>bprevious<cr>', { desc = 'Prev buffer' })
-      vim.keymap.set('n', '<S-l>', '<cmd>bnext<cr>', { desc = 'Next buffer' })
-      vim.keymap.set('n', '<leader>x', '<cmd>bd<cr>', { desc = 'Close buffer' })
-    end,
-  },
-  {
-    'stevearc/dressing.nvim',
-    opts = {},
-  },
+  -- Show colors (#ff8800) as colored backgrounds. Color *names* are off so that words
+  -- like "red" or "blue" in code and comments are not highlighted.
   {
     'NvChad/nvim-colorizer.lua',
-    config = function()
-      require('colorizer').setup()
-    end,
+    event = { 'BufReadPre', 'BufNewFile' },
+    opts = {
+      options = { parsers = { names = { enable = false } } },
+    },
   },
+
+  -- Start screen with recent files when you run `nvim` without arguments
   {
     'goolord/alpha-nvim',
     dependencies = { 'nvim-tree/nvim-web-devicons' },
-    config = function()
-      require('alpha').setup(require('alpha.themes.startify').config)
-    end
+    config = function() require('alpha').setup(require('alpha.themes.startify').config) end,
   },
+
+  -- Jump anywhere on screen: press `s` then 2 characters
   {
-    "folke/flash.nvim",
-    event = "VeryLazy",
+    'folke/flash.nvim',
+    event = 'VeryLazy',
     ---@type Flash.Config
     opts = {},
     -- stylua: ignore
@@ -69,33 +58,34 @@ return {
       { "<c-s>", mode = { "c" }, function() require("flash").toggle() end, desc = "Toggle Flash Search" },
     },
   },
+
+  -- Floating terminal: Ctrl + \ to open/close
   {
-    "akinsho/toggleterm.nvim",
-    version = "*",
-    config = function()
-      require("toggleterm").setup{
-        size = 20,
-        open_mapping = [[<c-\>]], -- Press Ctrl + \ to toggle terminal
-        hide_numbers = true,
-        shade_filetypes = {},
-        shade_terminals = true,
-        shading_factor = 2,
-        start_in_insert = true,
-        insert_mappings = true,
-        terminal_mappings = true,
-        persist_size = true,
-        direction = "float", -- Opens as a floating window
-        close_on_exit = true,
-        float_opts = {
-          border = "curved",
-          winblend = 0,
-          highlights = {
-            border = "Normal",
-            background = "Normal",
-          }
-        }
-      }
-    end
+    'akinsho/toggleterm.nvim',
+    version = '*',
+    keys = { { [[<c-\>]], desc = 'Toggle terminal' } },
+    cmd = 'ToggleTerm',
+    opts = {
+      size = 20,
+      open_mapping = [[<c-\>]],
+      hide_numbers = true,
+      shade_terminals = true,
+      shading_factor = 2,
+      start_in_insert = true,
+      insert_mappings = true,
+      terminal_mappings = true,
+      persist_size = true,
+      direction = 'float',
+      close_on_exit = true,
+      float_opts = {
+        border = 'curved',
+        winblend = 0,
+        highlights = {
+          border = 'Normal',
+          background = 'Normal',
+        },
+      },
+    },
   },
 
   -- Markdown live in-editor rendering
@@ -111,4 +101,3 @@ return {
     },
   },
 }
-

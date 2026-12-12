@@ -164,6 +164,17 @@ vim.o.scrolloff = 10
 -- See `:help 'confirm'`
 vim.o.confirm = true
 
+-- Folds come from treesitter (see the treesitter config below). Start with everything
+-- unfolded; use `za` to toggle a fold, `zM` / `zR` to close / open all (handy in big JSON/YAML).
+vim.o.foldlevelstart = 99
+
+-- No plugin here needs the Python/Node/Perl/Ruby "remote plugin" providers: skip them
+-- (faster startup, no :checkhealth errors about missing `pynvim` / `neovim` packages).
+vim.g.loaded_python3_provider = 0
+vim.g.loaded_node_provider = 0
+vim.g.loaded_perl_provider = 0
+vim.g.loaded_ruby_provider = 0
+
 -- [[ Basic Keymaps ]]
 --  See `:help vim.keymap.set()`
 
@@ -184,7 +195,12 @@ vim.diagnostic.config {
   virtual_lines = false, -- Text shows up underneath the line, with virtual lines
 
   -- Auto open the float, so you can easily read the errors when jumping with `[d` and `]d`
-  jump = { float = true },
+  -- (`jump.float` is deprecated since Nvim 0.13, `on_jump` replaces it)
+  jump = {
+    on_jump = function(diagnostic, bufnr)
+      if diagnostic then vim.diagnostic.open_float { bufnr = bufnr, scope = 'cursor', focus = false } end
+    end,
+  },
 }
 
 vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
@@ -228,6 +244,34 @@ vim.api.nvim_create_autocmd('TextYankPost', {
   desc = 'Highlight when yanking (copying) text',
   group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
   callback = function() vim.hl.on_yank() end,
+})
+
+-- Remove the empty "[No Name]" buffer left behind once a real file is opened.
+-- Typical case: `nvim .` -> Neo-tree replaces the directory with an empty buffer, which
+-- otherwise stays forever as an empty tab in the tabline.
+vim.api.nvim_create_autocmd('BufEnter', {
+  desc = 'Wipe leftover empty [No Name] buffers',
+  group = vim.api.nvim_create_augroup('wipe-empty-buffers', { clear = true }),
+  callback = function(args)
+    if vim.bo[args.buf].buftype ~= '' or vim.api.nvim_buf_get_name(args.buf) == '' then return end
+    vim.schedule(function()
+      for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if
+          buf ~= args.buf
+          and vim.api.nvim_buf_is_valid(buf)
+          and vim.bo[buf].buflisted
+          and vim.bo[buf].buftype == ''
+          and vim.api.nvim_buf_get_name(buf) == ''
+          and not vim.bo[buf].modified
+          and vim.api.nvim_buf_line_count(buf) == 1
+          and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ''
+          and vim.fn.bufwinid(buf) == -1
+        then
+          vim.api.nvim_buf_delete(buf, {})
+        end
+      end
+    end)
+  end,
 })
 
 -- [[ Install `lazy.nvim` plugin manager ]]
@@ -320,6 +364,7 @@ require('lazy').setup({
         { '<leader>t', group = '[T]oggle' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } }, -- Enable gitsigns recommended keymaps first
         { 'gr', group = 'LSP Actions', mode = { 'n' } },
+        { 'gs', group = '[S]urround', mode = { 'n', 'x' } },
       },
     },
   },
@@ -393,7 +438,11 @@ require('lazy').setup({
         --     i = { ['<c-enter>'] = 'to_fuzzy_refine' },
         --   },
         -- },
-        -- pickers = {}
+        -- Also find dotfiles (.github/, .env, .gitignore...), but never inside .git/.
+        -- Files listed in .gitignore (.venv, target/, node_modules...) stay hidden.
+        pickers = {
+          find_files = { hidden = true, file_ignore_patterns = { '^%.git/' } },
+        },
         extensions = {
           ['ui-select'] = { require('telescope.themes').get_dropdown() },
         },
@@ -500,6 +549,10 @@ require('lazy').setup({
 
       -- Useful status updates for LSP.
       { 'j-hui/fidget.nvim', opts = {} },
+
+      -- JSON/YAML schemas (package.json, tsconfig, GitHub workflows, docker-compose...)
+      -- used by jsonls / yamlls below for validation + completion.
+      { 'b0o/SchemaStore.nvim', lazy = true, version = false },
     },
     config = function()
       -- Brief aside: **What is LSP?**
@@ -602,15 +655,61 @@ require('lazy').setup({
       local servers = {
         -- clangd = {},
         -- gopls = {},
-        pyright = {},
-        rust_analyzer = {},
-        ruff = {},
-        --
-        -- Some languages (like typescript) have entire language plugins that can be useful:
-        --    https://github.com/pmizio/typescript-tools.nvim
-        --
-        -- But for many setups, the LSP (`ts_ls`) will work just fine
-        -- ts_ls = {},
+
+        -- [[ Python ]] pyright = types/navigation, ruff = lint + format
+        pyright = {
+          -- Use the project's virtualenv (.venv from `uv`, or venv/) when there is one,
+          -- so imports of installed packages resolve without activating the venv first.
+          before_init = function(_, config)
+            local root = config.root_dir
+            if not root then return end
+            for _, venv in ipairs { '.venv', 'venv' } do
+              local python = root .. '/' .. venv .. '/bin/python'
+              if vim.uv.fs_stat(python) then
+                config.settings = vim.tbl_deep_extend('force', config.settings or {}, { python = { pythonPath = python } })
+                return
+              end
+            end
+          end,
+        },
+        ruff = {
+          -- pyright speaks UTF-16: make ruff use the same position encoding (avoids
+          -- misplaced edits when both are attached to the same buffer)
+          capabilities = { general = { positionEncodings = { 'utf-16' } } },
+          -- pyright gives the better hover docs, keep ruff for lint/format only
+          on_attach = function(client) client.server_capabilities.hoverProvider = false end,
+        },
+
+        -- [[ Rust ]] run clippy (not just `cargo check`) on save
+        rust_analyzer = {
+          settings = { ['rust-analyzer'] = { check = { command = 'clippy' } } },
+        },
+
+        -- [[ Config files ]]
+        jsonls = {
+          before_init = function(_, config)
+            config.settings = vim.tbl_deep_extend('force', config.settings or {}, {
+              json = { schemas = require('schemastore').json.schemas(), validate = { enable = true } },
+            })
+          end,
+        },
+        yamlls = {
+          before_init = function(_, config)
+            config.settings = vim.tbl_deep_extend('force', config.settings or {}, {
+              yaml = {
+                schemaStore = { enable = false, url = '' }, -- use SchemaStore.nvim instead
+                schemas = require('schemastore').yaml.schemas(),
+                keyOrdering = false, -- don't complain about non-alphabetical keys
+              },
+            })
+          end,
+        },
+        taplo = {}, -- TOML (Cargo.toml, pyproject.toml...): validation, completion, formatting
+
+        -- [[ Web ]] (only start when you open such a file)
+        ts_ls = {},
+        html = {},
+        cssls = {},
 
         stylua = {}, -- Used to format Lua code
 
@@ -685,7 +784,9 @@ require('lazy').setup({
         -- Disable "format_on_save lsp_fallback" for languages that don't
         -- have a well standardized coding style. You can add additional
         -- languages here or re-enable it for the disabled ones.
-        local disable_filetypes = { c = true, cpp = true }
+        -- YAML: formatting can rewrite quotes/line breaks in config files you don't own
+        -- (CI, docker-compose...), so only format it on demand with <leader>f.
+        local disable_filetypes = { c = true, cpp = true, yaml = true }
         if disable_filetypes[vim.bo[bufnr].filetype] then
           return nil
         else
@@ -698,10 +799,9 @@ require('lazy').setup({
       formatters_by_ft = {
         lua = { 'stylua' },
         -- Conform can also run multiple formatters sequentially
-        python = { 'ruff_format' },
-        --
-        -- You can use 'stop_after_first' to run the first available formatter from the list
-        -- javascript = { "prettierd", "prettier", stop_after_first = true },
+        python = { 'ruff_organize_imports', 'ruff_format' },
+        -- Everything else (Rust -> rustfmt, JSON, TOML, HTML/CSS/JS/TS) is formatted by
+        -- its language server thanks to `lsp_format = 'fallback'` above.
       },
     },
   },
@@ -727,12 +827,10 @@ require('lazy').setup({
           -- `friendly-snippets` contains a variety of premade snippets.
           --    See the README about individual language/framework/plugin snippets:
           --    https://github.com/rafamadriz/friendly-snippets
-          -- {
-          --   'rafamadriz/friendly-snippets',
-          --   config = function()
-          --     require('luasnip.loaders.from_vscode').lazy_load()
-          --   end,
-          -- },
+          {
+            'rafamadriz/friendly-snippets',
+            config = function() require('luasnip.loaders.from_vscode').lazy_load() end,
+          },
         },
         opts = {},
       },
@@ -777,7 +875,7 @@ require('lazy').setup({
       completion = {
         -- By default, you may press `<c-space>` to show the documentation.
         -- Optionally, set `auto_show = true` to show the documentation after a delay.
-        documentation = { auto_show = false, auto_show_delay_ms = 500 },
+        documentation = { auto_show = true, auto_show_delay_ms = 300 },
       },
 
       sources = {
@@ -845,11 +943,31 @@ require('lazy').setup({
       require('mini.ai').setup { n_lines = 500 }
 
       -- Add/delete/replace surroundings (brackets, quotes, etc.)
+      -- Prefix is `gs` because plain `s` is used by flash.nvim (jump anywhere).
       --
-      -- - saiw) - [S]urround [A]dd [I]nner [W]ord [)]Paren
-      -- - sd'   - [S]urround [D]elete [']quotes
-      -- - sr)'  - [S]urround [R]eplace [)] [']
-      require('mini.surround').setup()
+      -- - gsaiw) - [S]urround [A]dd [I]nner [W]ord [)]Paren
+      -- - gsd'   - [S]urround [D]elete [']quotes
+      -- - gsr)'  - [S]urround [R]eplace [)] [']
+      require('mini.surround').setup {
+        mappings = {
+          add = 'gsa',
+          delete = 'gsd',
+          find = 'gsf',
+          find_left = 'gsF',
+          highlight = 'gsh',
+          replace = 'gsr',
+          update_n_lines = 'gsn',
+        },
+      }
+
+      -- Open buffers as tabs at the top (replaces bufferline.nvim, unmaintained since 2025)
+      require('mini.tabline').setup { show_icons = vim.g.have_nerd_font }
+      vim.keymap.set('n', '<S-h>', '<cmd>bprevious<cr>', { desc = 'Previous buffer' })
+      vim.keymap.set('n', '<S-l>', '<cmd>bnext<cr>', { desc = 'Next buffer' })
+
+      -- Close a buffer but keep the window/split layout (plain `:bd` closes the window too)
+      require('mini.bufremove').setup()
+      vim.keymap.set('n', '<leader>x', function() require('mini.bufremove').delete() end, { desc = 'Close buffer' })
 
       -- Simple and easy statusline.
       --  You could remove this setup call if you don't like it,
@@ -876,7 +994,16 @@ require('lazy').setup({
     branch = 'main',
     -- [[ Configure Treesitter ]] See `:help nvim-treesitter-intro`
     config = function()
-      local parsers = { 'bash', 'c', 'diff', 'html', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'query', 'vim', 'vimdoc' }
+      -- stylua: ignore
+      local parsers = {
+        -- your languages
+        'python', 'rust', 'json', 'toml', 'yaml',
+        'html', 'css', 'javascript', 'typescript', 'tsx',
+        -- everyday helpers
+        'bash', 'regex', 'diff', 'gitcommit', 'gitignore', 'markdown', 'markdown_inline',
+        -- needed by Neovim itself (help, config)
+        'c', 'lua', 'luadoc', 'query', 'vim', 'vimdoc',
+      }
       require('nvim-treesitter').install(parsers)
       vim.api.nvim_create_autocmd('FileType', {
         callback = function(args)
@@ -890,10 +1017,10 @@ require('lazy').setup({
           -- enables syntax highlighting and other treesitter features
           vim.treesitter.start(buf, language)
 
-          -- enables treesitter based folds
+          -- enables treesitter based folds (all open at start, see 'foldlevelstart')
           -- for more info on folds see `:help folds`
-          -- vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
-          -- vim.wo.foldmethod = 'expr'
+          vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+          vim.wo.foldmethod = 'expr'
 
           -- enables treesitter based indentation
           vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
@@ -913,7 +1040,7 @@ require('lazy').setup({
   --
   -- require 'kickstart.plugins.debug',
   require 'kickstart.plugins.indent_line',
-  require 'kickstart.plugins.lint',
+  -- require 'kickstart.plugins.lint', -- had no linter configured; ruff (Python) and clippy (Rust) lint through the LSP
   require 'kickstart.plugins.autopairs',
   require 'kickstart.plugins.neo-tree',
   -- require 'kickstart.plugins.gitsigns', -- adds gitsigns recommended keymaps
@@ -929,6 +1056,8 @@ require('lazy').setup({
   -- In normal mode type `<space>sh` then write `lazy.nvim-plugin`
   -- you can continue same window with `<space>sr` which resumes last telescope search
 }, { ---@diagnostic disable-line: missing-fields
+  rocks = { enabled = false }, -- no plugin here needs luarocks
+  change_detection = { notify = false }, -- reload config changes silently
   ui = {
     -- If you are using a Nerd Font: set icons to an empty table which will use the
     -- default lazy.nvim defined Nerd Font icons, otherwise define a unicode icons table
