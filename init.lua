@@ -274,6 +274,9 @@ vim.api.nvim_create_autocmd('BufEnter', {
   end,
 })
 
+-- Activate the project's Python virtualenv (.venv / venv) automatically, see lua/custom/venv.lua
+require 'custom.venv'
+
 -- [[ Install `lazy.nvim` plugin manager ]]
 --    See `:help lazy.nvim.txt` or https://github.com/folke/lazy.nvim for more info
 local lazypath = vim.fn.stdpath 'data' .. '/lazy/lazy.nvim'
@@ -694,6 +697,7 @@ require('lazy').setup({
           end,
         },
         yamlls = {
+          filetypes = { 'yaml' }, -- lspconfig also lists yaml.docker-compose etc., unknown to Neovim
           before_init = function(_, config)
             config.settings = vim.tbl_deep_extend('force', config.settings or {}, {
               yaml = {
