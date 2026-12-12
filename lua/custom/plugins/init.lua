@@ -59,34 +59,7 @@ return {
     },
   },
 
-  -- Floating terminal: Ctrl + \ to open/close
-  {
-    'akinsho/toggleterm.nvim',
-    version = '*',
-    keys = { { [[<c-\>]], desc = 'Toggle terminal' } },
-    cmd = 'ToggleTerm',
-    opts = {
-      size = 20,
-      open_mapping = [[<c-\>]],
-      hide_numbers = true,
-      shade_terminals = true,
-      shading_factor = 2,
-      start_in_insert = true,
-      insert_mappings = true,
-      terminal_mappings = true,
-      persist_size = true,
-      direction = 'float',
-      close_on_exit = true,
-      float_opts = {
-        border = 'curved',
-        winblend = 0,
-        highlights = {
-          border = 'Normal',
-          background = 'Normal',
-        },
-      },
-    },
-  },
+  -- Floating terminal (Ctrl + \): provided by snacks.nvim, see snacks.lua
 
   -- Markdown live in-editor rendering
   {
