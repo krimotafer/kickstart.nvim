@@ -21,6 +21,16 @@ return {
     config = function()
       require('onedark').setup {
         style = 'dark', -- You can change this to 'dark', 'cool', 'deep', etc.
+        -- Readability: comments use onedark's own light grey (contrast 4.1:1 instead of 2.3:1)
+        highlights = {
+          Comment = { fg = '$light_grey', fmt = 'italic' },
+          SpecialComment = { fg = '$light_grey', fmt = 'italic' },
+          ['@comment'] = { fg = '$light_grey', fmt = 'italic' },
+          ['@comment.documentation'] = { fg = '$light_grey', fmt = 'italic' }, -- Rust ///, doc comments
+          ['@lsp.type.comment'] = { fg = '$light_grey', fmt = 'italic' }, -- comments coloured by rust-analyzer
+        },
+        -- Diagnostic messages in full colour instead of darkened (they were 1.9:1, hard to read)
+        diagnostics = { darker = false },
       }
       require('onedark').load() -- This activates OneDark when Neovim opens
     end,

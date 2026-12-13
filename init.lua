@@ -118,6 +118,10 @@ vim.schedule(function() vim.o.clipboard = 'unnamedplus' end)
 
 -- Enable break indent
 vim.o.breakindent = true
+-- Long lines wrap between words, not in the middle of a word
+vim.o.linebreak = true
+-- Rounded border around floating windows (hover docs with K, signature help...)
+vim.o.winborder = 'rounded'
 
 -- Enable undo/redo changes even after closing and reopening a file
 vim.o.undofile = true
@@ -191,7 +195,9 @@ vim.diagnostic.config {
   underline = { severity = { min = vim.diagnostic.severity.WARN } },
 
   -- Can switch between these as you prefer
-  virtual_text = true, -- Text shows up at the end of the line
+  -- The message text is shown only on the cursor line, so the rest of the code stays clean;
+  -- signs and underlines still mark every problem. `<leader>q` lists them all.
+  virtual_text = { current_line = true }, -- Text shows up at the end of the line
   virtual_lines = false, -- Text shows up underneath the line, with virtual lines
 
   -- Auto open the float, so you can easily read the errors when jumping with `[d` and `]d`
